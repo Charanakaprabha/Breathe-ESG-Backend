@@ -15,7 +15,7 @@ from .services.anomaly_service import AnomalyService
 # 1. Ingestion File Upload Gateway View
 @api_view(['POST'])
 def upload_csv(request):
-    source_type = request.data.get('source_type')
+    source_type = request.data.get('source_type') or request.data.get('sourceType')
     csv_file = request.FILES.get('file')
 
     if not csv_file:
