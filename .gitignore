@@ -1,0 +1,8 @@
+# Python/Django
+.venv/
+venv/
+db.sqlite3
+__pycache__/
+*.py[cod]
+.env
+*.log
