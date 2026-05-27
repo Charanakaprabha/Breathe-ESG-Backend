@@ -12,6 +12,9 @@ from .serializers import UploadBatchSerializer, NormalizedRecordSerializer, Audi
 from .services.normalization_service import NormalizationService, parse_flexible_date
 from .services.anomaly_service import AnomalyService
 
+def get_device_id(request):
+    return request.headers.get('X-Device-ID') or request.META.get('HTTP_X_DEVICE_ID') or 'default'
+
 # 1. Ingestion File Upload Gateway View
 @api_view(['POST'])
 def upload_csv(request):
@@ -55,7 +58,8 @@ def upload_csv(request):
     # Initialize UploadBatch log
     batch = UploadBatch.objects.create(
         source_type=source_type,
-        file_name=file_name
+        file_name=file_name,
+        device_id=get_device_id(request)
     )
 
     total = 0
@@ -87,7 +91,9 @@ def upload_csv(request):
             processed += 1
 
             # Check Suspicious Anomaly indicators (now with date injected)
-            is_suspicious, reasons = AnomalyService.detect_anomalies(norm_res, mapped, source_type)
+            is_suspicious, reasons = AnomalyService.detect_anomalies(
+                norm_res, mapped, source_type, device_id=get_device_id(request)
+            )
             if is_suspicious:
                 flagged += 1
 
@@ -133,7 +139,8 @@ def list_records(request):
     suspicious_filter = request.query_params.get('suspicious')
     search_query = request.query_params.get('search')
 
-    queryset = NormalizedRecord.objects.all().order_by('-uploaded_at')
+    device_id = get_device_id(request)
+    queryset = NormalizedRecord.objects.filter(batch__device_id=device_id).order_by('-uploaded_at')
 
     if status_filter:
         queryset = queryset.filter(status=status_filter)
@@ -151,8 +158,9 @@ def list_records(request):
 # 3. Compliance Approve & Lock View
 @api_view(['POST'])
 def approve_record(request, pk):
+    device_id = get_device_id(request)
     try:
-        record = NormalizedRecord.objects.get(pk=pk)
+        record = NormalizedRecord.objects.get(pk=pk, batch__device_id=device_id)
     except NormalizedRecord.DoesNotExist:
         return Response({'error': 'Record not found.'}, status=status.HTTP_404_NOT_FOUND)
 
@@ -170,8 +178,9 @@ def approve_record(request, pk):
 # 4. Ingestion Rejection View
 @api_view(['POST'])
 def reject_record(request, pk):
+    device_id = get_device_id(request)
     try:
-        record = NormalizedRecord.objects.get(pk=pk)
+        record = NormalizedRecord.objects.get(pk=pk, batch__device_id=device_id)
     except NormalizedRecord.DoesNotExist:
         return Response({'error': 'Record not found.'}, status=status.HTTP_404_NOT_FOUND)
 
@@ -186,21 +195,23 @@ def reject_record(request, pk):
 # 5. Ingestion Batches History Logs View
 @api_view(['GET'])
 def list_batches(request):
-    batches = UploadBatch.objects.all().order_by('-uploaded_at')
+    device_id = get_device_id(request)
+    batches = UploadBatch.objects.filter(device_id=device_id).order_by('-uploaded_at')
     serializer = UploadBatchSerializer(batches, many=True)
     return Response(serializer.data)
 
 # 6. Executive Footer Footprint Metrics view
 @api_view(['GET'])
 def dashboard_stats(request):
+    device_id = get_device_id(request)
     # Total calculations aggregates
-    approved_query = NormalizedRecord.objects.filter(status='Approved')
+    approved_query = NormalizedRecord.objects.filter(status='Approved', batch__device_id=device_id)
     
     total_co2e = approved_query.aggregate(Sum('co2e_estimate'))['co2e_estimate__sum'] or 0.0
-    pending_count = NormalizedRecord.objects.filter(status='Pending').count()
-    flagged_count = NormalizedRecord.objects.filter(suspicious=True).count()
-    locked_count = NormalizedRecord.objects.filter(locked=True).count()
-    total_records = NormalizedRecord.objects.count()
+    pending_count = NormalizedRecord.objects.filter(status='Pending', batch__device_id=device_id).count()
+    flagged_count = NormalizedRecord.objects.filter(suspicious=True, batch__device_id=device_id).count()
+    locked_count = NormalizedRecord.objects.filter(locked=True, batch__device_id=device_id).count()
+    total_records = NormalizedRecord.objects.filter(batch__device_id=device_id).count()
 
     # Scope aggregates
     scope1_sum = approved_query.filter(scope='Scope 1').aggregate(Sum('co2e_estimate'))['co2e_estimate__sum'] or 0.0
@@ -223,7 +234,8 @@ def dashboard_stats(request):
 # 7. Centralized Audit Logs Views
 @api_view(['GET'])
 def list_audit_logs(request):
-    logs = AuditLog.objects.all().order_by('-timestamp')
+    device_id = get_device_id(request)
+    logs = AuditLog.objects.filter(device_id=device_id).order_by('-timestamp')
     serializer = AuditLogSerializer(logs, many=True)
     return Response(serializer.data)
 
@@ -231,11 +243,12 @@ def list_audit_logs(request):
 def create_audit_log(request):
     serializer = AuditLogSerializer(data=request.data)
     if serializer.is_valid():
-        serializer.save()
+        serializer.save(device_id=get_device_id(request))
         return Response(serializer.data, status=status.HTTP_201_CREATED)
     return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
 @api_view(['POST'])
 def clear_audit_logs(request):
-    AuditLog.objects.all().delete()
+    device_id = get_device_id(request)
+    AuditLog.objects.filter(device_id=device_id).delete()
     return Response({'success': True})

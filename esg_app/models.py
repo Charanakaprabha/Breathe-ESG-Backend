@@ -13,6 +13,7 @@ class UploadBatch(models.Model):
     failed_rows = models.IntegerField(default=0)
     flagged_rows = models.IntegerField(default=0)
     uploaded_at = models.DateTimeField(auto_now_add=True)
+    device_id = models.CharField(max_length=100, default='default', db_index=True)
 
     def __str__(self):
         return f"{self.source_type} Batch #{self.id} ({self.file_name})"
@@ -73,6 +74,7 @@ class AuditLog(models.Model):
     record_id = models.IntegerField(null=True, blank=True)
     record_category = models.CharField(max_length=100, null=True, blank=True)
     record_scope = models.CharField(max_length=50, null=True, blank=True)
+    device_id = models.CharField(max_length=100, default='default', db_index=True)
 
     def __str__(self):
         return f"{self.user_name} ({self.user_role}) - {self.action} at {self.timestamp}"

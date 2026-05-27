@@ -3,7 +3,7 @@ from ..models import NormalizedRecord
 class AnomalyService:
 
     @staticmethod
-    def detect_anomalies(record_data, row_mapped, source_type):
+    def detect_anomalies(record_data, row_mapped, source_type, device_id=None):
         """
         Scans a record's attributes and evaluates suspicious rules.
         """
@@ -62,12 +62,15 @@ class AnomalyService:
 
         # 4. Duplicate checks inside DB
         try:
-            is_dup = NormalizedRecord.objects.filter(
+            query = NormalizedRecord.objects.filter(
                 source_type=source_type,
                 activity_type=record_data.get('activity_type'),
                 normalized_quantity=qty,
                 date=record_data.get('date')
-            ).exists()
+            )
+            if device_id:
+                query = query.filter(batch__device_id=device_id)
+            is_dup = query.exists()
             if is_dup:
                 suspicious = True
                 reasons.append("Possible duplicate row detected in the active ledger.")
