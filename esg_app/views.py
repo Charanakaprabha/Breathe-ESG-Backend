@@ -52,7 +52,7 @@ def upload_csv(request):
     overlap = set(headers).intersection(expected_keywords[source_type])
     if not overlap:
         return Response({
-            'error': f"Column verification failed: The uploaded file headers do not match the expected columns for {source_type}. Please make sure you are uploading the correct CSV file."
+            'error': f"File not matched to this template. The uploaded file headers do not match the expected columns for {source_type}."
         }, status=status.HTTP_400_BAD_REQUEST)
 
     # Initialize UploadBatch log
